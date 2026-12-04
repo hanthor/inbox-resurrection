@@ -2,7 +2,8 @@ import http from 'node:http';
 import { GmailClient, threadSummary } from './gmail.js';
 import { TasksClient } from './tasks.js';
 import { extractAssists, classifyBundle } from './enrich.js';
-import { SnoozeStore } from './scheduler.js';
+import { SnoozeStore, settleDue } from './scheduler.js';
+import { readJsonBody } from './body.js';
 
 // Phase 1 service: Gmail triage ops + Tasks sync + snooze tick + enrichment.
 // Auth: callers send their OAuth access token as `Authorization: Bearer …`.
@@ -19,12 +20,6 @@ function tokenOf(req) {
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json' });
   res.end(JSON.stringify(obj));
-}
-
-async function body(req) {
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { return {}; }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -45,26 +40,25 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { threads: full.map(threadSummary) });
     }
     if (req.method === 'POST' && url.pathname === '/api/done') {
-      const { id } = await body(req);
+      const { id } = await readJsonBody(req);
       await gmail.markDone(id);
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/pin') {
-      const { id, pinned } = await body(req);
+      const { id, pinned } = await readJsonBody(req);
       await gmail.ensureLabels();
       await gmail.setPinned(id, !!pinned);
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/snooze') {
-      const { id, fireAt } = await body(req);
+      const { id, fireAt } = await readJsonBody(req);
       await gmail.snoozeOut(id);
       store.schedule(id, Number(fireAt));
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/tick') {
-      const due = store.due();
-      await Promise.all(due.map((id) => gmail.unsnooze(id)));
-      return json(res, 200, { returned: due });
+      const { returned, failed } = await settleDue(store, (id) => gmail.unsnooze(id));
+      return json(res, 200, { returned, failed });
     }
     if (req.method === 'GET' && url.pathname === '/api/reminders') {
       const listId = await tasks.ensureInboxList();
@@ -72,13 +66,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { reminders: items.map((t) => tasks.toReminder(t)) });
     }
     if (req.method === 'POST' && url.pathname === '/api/reminders') {
-      const { title, notes, dueAt } = await body(req);
+      const { title, notes, dueAt } = await readJsonBody(req);
       const listId = await tasks.ensureInboxList();
       const created = await tasks.fromReminder(listId, { title, notes, dueAt });
       return json(res, 200, { task: tasks.toReminder(created) });
     }
     if (req.method === 'POST' && url.pathname === '/api/enrich') {
-      const msg = await body(req);
+      const msg = await readJsonBody(req);
       return json(res, 200, {
         assists: extractAssists(msg),
         bundle: classifyBundle(msg),
@@ -86,7 +80,7 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: 'not found' });
   } catch (e) {
-    return json(res, 500, { error: String(e.message ?? e) });
+    return json(res, e?.status ?? 500, { error: String(e?.message ?? e) });
   }
 });
 

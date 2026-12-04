@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { GmailClient, threadSummary, PIN_LABEL } from '../src/gmail.js';
 import { TasksClient } from '../src/tasks.js';
 import { extractAssists, classifyBundle } from '../src/enrich.js';
-import { SnoozeStore } from '../src/scheduler.js';
+import { SnoozeStore, settleDue } from '../src/scheduler.js';
+import { threadPath } from '../src/gmail.js';
+import { readJsonBody } from '../src/body.js';
 
 function mockFetch(routes) {
   const calls = [];
@@ -99,4 +101,37 @@ test('SnoozeStore due/pending round-trip', () => {
   assert.deepEqual(s.pending().map((p) => p.id), ['b']);
   s.cancel('b');
   assert.deepEqual(s.pending(), []);
+});
+
+test('threadPath rejects ids that could re-target the request path', () => {
+  assert.equal(threadPath('18f2a_b-9'), '18f2a_b-9');
+  assert.throws(() => threadPath('x/../../settings'), { status: 400 });
+  assert.throws(() => threadPath('a&format=full'), { status: 400 });
+  assert.throws(() => threadPath(undefined), { status: 400 });
+});
+
+test('markDone refuses a bad id before any request is made', async () => {
+  const fetch = mockFetch([['/modify', {}]]);
+  await assert.rejects(new GmailClient('tok', fetch).markDone('a/../../x'), { status: 400 });
+  assert.equal(fetch.calls.length, 0);
+});
+
+test('settleDue keeps entries whose unsnooze failed', async () => {
+  const s = new SnoozeStore(null);
+  s.schedule('a', 0);
+  s.schedule('b', 0);
+  s.schedule('c', Date.now() + 999999);
+  const { returned, failed } = await settleDue(s, async (id) => {
+    if (id === 'b') throw new Error('404');
+  });
+  assert.deepEqual(returned, ['a']);
+  assert.deepEqual(failed, ['b']);
+  assert.deepEqual(s.pending().map((p) => p.id).sort(), ['b', 'c']);
+});
+
+test('readJsonBody caps size and rejects malformed JSON', async () => {
+  assert.deepEqual(await readJsonBody([Buffer.from('{"id":"a"}')]), { id: 'a' });
+  assert.deepEqual(await readJsonBody([]), {});
+  await assert.rejects(readJsonBody([Buffer.from('{bad')]), { status: 400 });
+  await assert.rejects(readJsonBody([Buffer.alloc(70 * 1024)]), { status: 413 });
 });

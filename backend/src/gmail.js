@@ -6,6 +6,17 @@ import { gapi } from './google.js';
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const PIN_LABEL = 'INBOX_PINNED';
 
+/**
+ * Gmail thread ids are plain tokens. Anything else would change which endpoint
+ * or query the caller's token reaches, so reject it before a request is made.
+ */
+export function threadPath(threadId) {
+  if (typeof threadId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(threadId)) {
+    throw Object.assign(new Error('invalid thread id'), { status: 400 });
+  }
+  return encodeURIComponent(threadId);
+}
+
 export class GmailClient {
   constructor(accessToken, fetchFn = fetch) {
     this.token = accessToken;
@@ -34,17 +45,17 @@ export class GmailClient {
   }
 
   async getThread(id, format = 'metadata') {
-    return this.call(`/threads/get?id=${id}&format=${format}`);
+    return this.call(`/threads/get?id=${threadPath(id)}&format=${format}`);
   }
 
   async markDone(threadId) {
-    return this.call(`/threads/${threadId}/modify`, {
+    return this.call(`/threads/${threadPath(threadId)}/modify`, {
       method: 'POST', body: { removeLabelIds: ['INBOX'] },
     });
   }
 
   async setPinned(threadId, pinned) {
-    return this.call(`/threads/${threadId}/modify`, {
+    return this.call(`/threads/${threadPath(threadId)}/modify`, {
       method: 'POST',
       body: pinned ? { addLabelIds: [PIN_LABEL] } : { removeLabelIds: [PIN_LABEL] },
     });
@@ -52,13 +63,13 @@ export class GmailClient {
 
   /** Snooze-out: archive now; scheduler re-adds INBOX at fire time via unsnooze(). */
   async snoozeOut(threadId) {
-    return this.call(`/threads/${threadId}/modify`, {
+    return this.call(`/threads/${threadPath(threadId)}/modify`, {
       method: 'POST', body: { removeLabelIds: ['INBOX'] },
     });
   }
 
   async unsnooze(threadId) {
-    return this.call(`/threads/${threadId}/modify`, {
+    return this.call(`/threads/${threadPath(threadId)}/modify`, {
       method: 'POST', body: { addLabelIds: ['INBOX'] },
     });
   }
