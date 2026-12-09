@@ -23,8 +23,8 @@ Rebuild of Inbox by Google as a thin Gmail-API client. See `SPEC.md` (product),
 Requires Node.js (the suites use the built-in `node --test` runner).
 
 ```sh
-(cd core && node --test test/rules.test.mjs)      # 5 tests
-(cd backend && npm test)                          # 9 tests, mocked fetch
+(cd core && npm test)                             # 14 tests
+(cd backend && npm test)                          # 25 tests, mocked fetch
 python3 -m http.server 8901 --directory web       # serve the web app
 ```
 
