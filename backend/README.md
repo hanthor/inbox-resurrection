@@ -1,7 +1,7 @@
 # Inbox backend (Phase 1)
 
 Zero-dependency Node service: Gmail triage ops, Google Tasks sync, snooze
-scheduler, enrichment. Tests: `npm test` (9 tests, mocked fetch).
+scheduler, enrichment. Tests: `npm test` (25 tests, mocked fetch).
 
 ## Setup (live Gmail)
 
@@ -33,3 +33,12 @@ node src/index.mjs
 
 Without a token every route returns `{local: true}` and the web app runs
 fully local. Run `POST /api/tick` every minute (cron/systemd timer) in prod.
+
+## Errors
+
+- Malformed JSON bodies are `400`; bodies over 64 KiB are `413`.
+- A thread `id` that is not letters, digits, `_` or `-` is `400`, before any
+  Gmail request is made.
+- Any other failure is `500` with `{error}`; unknown routes are `404`.
+- `POST /api/tick` replies `{returned, failed}`. A snooze whose return failed
+  stays scheduled and is retried on the next tick.
