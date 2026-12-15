@@ -26,3 +26,14 @@ first run (network required).
   APK snooze presets; seed data mirrors the web app.
 - `ui/theme/Theme.kt` — Material 3 dynamic color theme.
 - `model/Models.kt` — ThreadItem / Bundle / Tab.
+- `data/BackendApi.kt` — Retrofit client for the `backend/` routes (threads,
+  done, pin, snooze, reminders).
+- `data/PlaceSnooze.kt` — "pick place" snooze: arms a 150 m enter-geofence per
+  thread and returns it to the inbox on arrival. Needs the location
+  permissions in `AndroidManifest.xml` and Play Services location.
+
+## Backend sync
+
+The app runs on local seed data. `InboxViewModel.configureBackend(baseUrl,
+token)` points it at `backend/` (see `backend/README.md`), but nothing in the
+UI calls it yet, so the backend client is not exercised by the app today.
